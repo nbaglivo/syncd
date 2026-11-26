@@ -290,6 +290,52 @@ export function createStatus (file, { throttleMs = 30000, now = Date.now } = {})
   }
 }
 
+// Status for a publisher: is anyone connected, is data going out, and when it
+// last did. Rewritten on every change and at least every heartbeatMs, so a
+// reader can tell a dead syncd by a stale `at`. tick() re-evaluates the quiet
+// and heartbeat deadlines; unref'd timers call it, tests call it directly.
+export function createPublishStatus (file, { now = Date.now, quietMs = 5000, heartbeatMs = 60000 } = {}) {
+  if (!file) return { connected: async () => {}, uploaded: async () => {}, tick: async () => {}, close: () => {} }
+  let peers = 0
+  let lastUploadAt = null
+  let lastWrite = -Infinity
+  let writing = Promise.resolve()
+  const write = () => {
+    const t = now()
+    lastWrite = t
+    const body = {
+      role: 'publish',
+      connected: peers > 0,
+      uploading: lastUploadAt !== null && t - lastUploadAt < quietMs,
+      lastUpload: lastUploadAt === null ? null : new Date(lastUploadAt).toISOString(),
+      at: new Date(t).toISOString()
+    }
+    writing = writing
+      .then(() => writeAtomic(file, JSON.stringify(body) + '\n'))
+      .catch((err) => log('status file:', err.message))
+    return writing
+  }
+  let wasUploading = false
+  const tick = () => {
+    const t = now()
+    const uploading = lastUploadAt !== null && t - lastUploadAt < quietMs
+    if (uploading !== wasUploading || t - lastWrite >= heartbeatMs) {
+      wasUploading = uploading
+      return write()
+    }
+    return writing
+  }
+  const timer = setInterval(tick, Math.min(quietMs, heartbeatMs))
+  timer.unref()
+  write()
+  return {
+    connected: (n) => { peers = n; return write() },
+    uploaded: () => { lastUploadAt = now(); wasUploading = true; return write() },
+    tick,
+    close: () => clearInterval(timer)
+  }
+}
+
 // Pull now and whenever the drive advances. The watcher is created first: it
 // only reports versions newer than when it was opened, so one opened after a
 // long first pull would miss what arrived during it.

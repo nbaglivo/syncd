@@ -6,7 +6,7 @@ import b4a from 'b4a'
 import fs from 'fs'
 import {
   readConfig, log, openFolder, removeStaleTmp, publish, pull, archivePull,
-  loadPulled, savePulled, loadReceived, saveReceived, createStatus, follow
+  loadPulled, savePulled, loadReceived, saveReceived, createStatus, createPublishStatus, follow
 } from './lib.mjs'
 
 // ---- config (set via env, see README) ----
@@ -30,8 +30,10 @@ if (config.atomic) {
   const n = await removeStaleTmp(FOLDER)
   if (n) log('removed', n, 'stale tmp files')
 }
-const status = createStatus(config.statusFile)
+const publisherOnly = config.push && !PEER_KEY
+const status = createStatus(publisherOnly ? null : config.statusFile)
 await status.stop()
+const pubStatus = createPublishStatus(publisherOnly ? config.statusFile : null)
 
 const store  = new Corestore(STORAGE)
 const folder = openFolder(FOLDER, { atomic: config.atomic })
@@ -40,7 +42,11 @@ const swarm = new Hyperswarm()
 swarm.on('connection', (socket, info) => {
   const id = b4a.toString(info.publicKey, 'hex').slice(0, 8)
   log('peer connected', id)
-  socket.on('close', () => log('peer disconnected', id))
+  pubStatus.connected(swarm.connections.size)
+  socket.on('close', () => {
+    log('peer disconnected', id)
+    pubStatus.connected(swarm.connections.size)
+  })
   socket.on('error', err => log('peer error', id, err.message))
   store.replicate(socket)
 })
@@ -52,6 +58,8 @@ if (config.push) {
   mine = new Hyperdrive(store.namespace('mine'))
   await mine.ready()
   swarm.join(mine.discoveryKey, { server: true, client: true })   // seed my drive
+  mine.core.on('upload', () => pubStatus.uploaded())
+  ;(await mine.getBlobs()).core.on('upload', () => pubStatus.uploaded())
 }
 
 // push: local folder -> my drive (files still being written wait SETTLE_MS)

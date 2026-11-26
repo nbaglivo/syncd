@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readFile, stat, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { createStatus } from '../lib.mjs'
+import { createStatus, createPublishStatus } from '../lib.mjs'
 import { tmpDir } from './helpers.mjs'
 
 const read = async (file) => JSON.parse(await readFile(file, 'utf8'))
@@ -38,5 +38,64 @@ test('a null status file writes nothing', async () => {
   await status.start()
   await status.progress()
   await status.stop()
+  assert.deepEqual(await readdir(dir), [])
+})
+
+test('publish status reports connection changes', async () => {
+  const file = join(await tmpDir(), 'status.json')
+  const status = createPublishStatus(file)
+  try {
+    await status.connected(1)
+    const on = await read(file)
+    assert.equal(on.role, 'publish')
+    assert.equal(on.connected, true)
+    await status.connected(0)
+    assert.equal((await read(file)).connected, false)
+  } finally {
+    status.close()
+  }
+})
+
+test('an upload sets uploading and lastUpload, quiet clears uploading', async () => {
+  const file = join(await tmpDir(), 'status.json')
+  let t = 1_000_000
+  const status = createPublishStatus(file, { now: () => t, quietMs: 5000 })
+  try {
+    await status.uploaded()
+    const up = await read(file)
+    assert.equal(up.uploading, true)
+    assert.equal(up.lastUpload, new Date(t).toISOString())
+    t += 6000
+    await status.tick()
+    const quiet = await read(file)
+    assert.equal(quiet.uploading, false)
+    assert.equal(quiet.lastUpload, up.lastUpload)
+  } finally {
+    status.close()
+  }
+})
+
+test('heartbeat rewrites at', async () => {
+  const file = join(await tmpDir(), 'status.json')
+  let t = 1_000_000
+  const status = createPublishStatus(file, { now: () => t, heartbeatMs: 60000 })
+  try {
+    await status.connected(0)
+    const first = await read(file)
+    assert.equal(first.lastUpload, null)
+    t += 61_000
+    await status.tick()
+    assert.notEqual((await read(file)).at, first.at)
+  } finally {
+    status.close()
+  }
+})
+
+test('a null publish status file writes nothing', async () => {
+  const dir = await tmpDir()
+  const status = createPublishStatus(null)
+  await status.connected(1)
+  await status.uploaded()
+  status.close()
   assert.deepEqual(await readdir(dir), [])
 })

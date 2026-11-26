@@ -72,6 +72,12 @@ FOLDER=~/Music STORAGE=./data/syncd PEER_KEY=<publisher key> \
   it is published once it stops changing.
 - `STATUS_FILE=<path>` — write `{"syncing": true|false, "at": ISO}` around
   every pull, refreshed at most every 30 s while blocks are downloading.
+  A publisher (`PUSH=1`, no `PEER_KEY`) writes instead
+  `{"role": "publish", "connected": bool, "uploading": bool, "lastUpload": ISO|null, "at": ISO}`:
+  `connected` is whether any peer is connected, `uploading` is true while data
+  was sent in the last 5 s, `lastUpload` is the last time data was sent. It is
+  rewritten on every change and at least every 60 s, so a stale `at` means
+  syncd is dead.
 
 Pulls are incremental: the receiver remembers the last version it mirrored in
 `STORAGE/pulled.json` and only looks at keys changed since. Deleted and
