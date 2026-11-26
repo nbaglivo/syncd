@@ -173,7 +173,8 @@ export async function saveReceived (storage, key, set) {
 // Archive receiver: copy every file of the drive's current snapshot that was
 // never received, and nothing else. Never deletes, never overwrites, never
 // fetches a received key again (the local copy may have been moved). A key
-// whose local file exists but wasn't received by us, or whose drive entry
+// whose local file already exists (kept, and marked received so it is never
+// fetched later), or whose drive entry
 // changed in size after we received it, is reported in `skipped` and left alone.
 export async function archivePull ({ drive, folder, received, onDownload }) {
   await drive.ready()
@@ -193,6 +194,7 @@ export async function archivePull ({ drive, folder, received, onDownload }) {
         if (local && local.value.blob.byteLength !== entry.value.blob?.byteLength) skipped.push(key)
       } else if (local) {
         skipped.push(key)
+        received.add(key)
       } else {
         fresh.push(key)
       }

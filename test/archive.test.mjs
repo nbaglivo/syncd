@@ -75,7 +75,7 @@ test('a local file that was never received is skipped and not overwritten', asyn
   assert.equal(await readFile(join(dir, 'a.jpg'), 'utf8'), 'mine')
   assert.deepEqual(r.skipped, ['/a.jpg'])
   assert.deepEqual(r.added, ['/b.jpg'])
-  assert.deepEqual([...received], ['/b.jpg'])
+  assert.deepEqual([...received].sort(), ['/a.jpg', '/b.jpg'])
 })
 
 test('received survives a restart', async () => {
@@ -84,4 +84,19 @@ test('received survives a restart', async () => {
   assert.deepEqual([...await loadReceived(dir, 'aa')].sort(), ['/a.jpg', '/b.jpg'])
   assert.equal((await loadReceived(dir, 'bb')).size, 0)
   assert.equal((await loadReceived(await tmpDir(), 'aa')).size, 0)
+})
+
+test('a pre-existing local file is kept, marked received, and not fetched after a move', async () => {
+  const { drive, dir, folder, received } = await setup({ 'a.jpg': 'from phone' })
+  const { dir: other } = await tmpFolder({ 'a.jpg': 'mine' })
+  await rename(join(other, 'a.jpg'), join(dir, 'a.jpg'))
+  const first = await archivePull({ drive, folder, received })
+  assert.deepEqual(first.skipped, ['/a.jpg'])
+  assert.ok(received.has('/a.jpg'))
+  assert.equal(await readFile(join(dir, 'a.jpg'), 'utf8'), 'mine')
+  await mkdir(join(dir, 'x'))
+  await rename(join(dir, 'a.jpg'), join(dir, 'x/a.jpg'))
+  const second = await archivePull({ drive, folder, received })
+  assert.deepEqual(await listFiles(dir), ['x/a.jpg'])
+  assert.deepEqual(second.added, [])
 })
