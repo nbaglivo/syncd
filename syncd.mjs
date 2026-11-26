@@ -39,13 +39,14 @@ const store  = new Corestore(STORAGE)
 const folder = openFolder(FOLDER, { atomic: config.atomic })
 
 const swarm = new Hyperswarm()
+let peers = 0
 swarm.on('connection', (socket, info) => {
   const id = b4a.toString(info.publicKey, 'hex').slice(0, 8)
   log('peer connected', id)
-  pubStatus.connected(swarm.connections.size)
+  pubStatus.connected(++peers)
   socket.on('close', () => {
     log('peer disconnected', id)
-    pubStatus.connected(swarm.connections.size)
+    pubStatus.connected(--peers)
   })
   socket.on('error', err => log('peer error', id, err.message))
   store.replicate(socket)

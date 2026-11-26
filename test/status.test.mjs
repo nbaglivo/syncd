@@ -99,3 +99,27 @@ test('a null publish status file writes nothing', async () => {
   status.close()
   assert.deepEqual(await readdir(dir), [])
 })
+
+test('a burst of uploads is written once per second', async () => {
+  const file = join(await tmpDir(), 'status.json')
+  let t = 1_000_000
+  const status = createPublishStatus(file, { now: () => t })
+  try {
+    await status.uploaded()
+    const first = await read(file)
+    for (let i = 0; i < 50; i++) {
+      t += 10
+      await status.uploaded()
+    }
+    const burst = await read(file)
+    assert.equal(burst.at, first.at)
+    assert.equal(burst.lastUpload, first.lastUpload)
+    t += 600
+    await status.uploaded()
+    const later = await read(file)
+    assert.notEqual(later.at, first.at)
+    assert.equal(later.lastUpload, new Date(t).toISOString())
+  } finally {
+    status.close()
+  }
+})

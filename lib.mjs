@@ -330,7 +330,14 @@ export function createPublishStatus (file, { now = Date.now, quietMs = 5000, hea
   write()
   return {
     connected: (n) => { peers = n; return write() },
-    uploaded: () => { lastUploadAt = now(); wasUploading = true; return write() },
+    uploaded: () => {
+      const t = now()
+      lastUploadAt = t
+      // one call per block: only write on the first of a burst or once a second
+      if (wasUploading && t - lastWrite < 1000) return writing
+      wasUploading = true
+      return write()
+    },
     tick,
     close: () => clearInterval(timer)
   }
