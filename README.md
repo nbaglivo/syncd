@@ -58,6 +58,16 @@ FOLDER=~/Music STORAGE=./data/syncd PEER_KEY=<publisher key> \
   them when complete; leftover tmp files are removed at start.
 - `WIPE_GUARD=1` — refuse a pull that would leave the folder with no files
   (e.g. the publisher's folder is empty or missing). Logged as `pull refused`.
+- `ARCHIVE=1` — receiver that keeps everything: it copies files it has never
+  received and never deletes, overwrites or re-fetches (move or rename pages
+  freely; they stay put). Implies `PUSH=0 ATOMIC=1`; `WIPE_GUARD` is ignored.
+  Received keys are remembered in `received.json` in `STORAGE`. A file that
+  already exists locally but wasn't received, or that changed on the publisher
+  after being received, is left alone and logged as `archive skipped <key>`.
+  ```sh
+  FOLDER=~/Notebook STORAGE=./data/syncd PEER_KEY=<publisher key> \
+    ARCHIVE=1 node syncd.mjs
+  ```
 - `SETTLE_MS=<ms>` — don't publish a file modified less than this long ago;
   it is published once it stops changing.
 - `STATUS_FILE=<path>` — write `{"syncing": true|false, "at": ISO}` around

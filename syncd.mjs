@@ -5,8 +5,8 @@ import debounce from 'debounceify'
 import b4a from 'b4a'
 import fs from 'fs'
 import {
-  readConfig, log, openFolder, removeStaleTmp, publish, pull,
-  loadPulled, savePulled, createStatus, follow
+  readConfig, log, openFolder, removeStaleTmp, publish, pull, archivePull,
+  loadPulled, savePulled, loadReceived, saveReceived, createStatus, follow
 } from './lib.mjs'
 
 // ---- config (set via env, see README) ----
@@ -75,7 +75,8 @@ if (PEER_KEY) {
   const theirs = new Hyperdrive(store, b4a.from(PEER_KEY, 'hex'))
   await theirs.ready()
   const keyHex = b4a.toString(theirs.key, 'hex')
-  let fromVersion = await loadPulled(STORAGE, keyHex)
+  let fromVersion = config.archive ? null : await loadPulled(STORAGE, keyHex)
+  const received = config.archive ? await loadReceived(STORAGE, keyHex) : null
 
   const done = theirs.findingPeers()
   swarm.join(theirs.discoveryKey, { server: true, client: true })
@@ -85,6 +86,13 @@ if (PEER_KEY) {
   const runPull = debounce(async () => {
     try {
       await status.start()
+      if (config.archive) {
+        const a = await archivePull({ drive: theirs, folder, received, onDownload: () => status.progress() })
+        await saveReceived(STORAGE, keyHex, received)
+        if (a.added.length) log(`archive +${a.added.length}`)
+        for (const key of a.skipped) log('archive skipped', key)
+        return
+      }
       const r = await pull({
         drive: theirs,
         folder,

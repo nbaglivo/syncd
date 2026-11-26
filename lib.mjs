@@ -5,12 +5,14 @@ import { dirname, join } from 'node:path'
 
 export function readConfig (env) {
   const settleMs = Number.parseInt(env.SETTLE_MS ?? '0', 10)
+  const archive = env.ARCHIVE === '1'
   return {
     folder: env.FOLDER || './shared',
     storage: env.STORAGE || './data/syncd',
     peerKey: env.PEER_KEY || '',
-    push: env.PUSH !== '0',
-    atomic: env.ATOMIC === '1',
+    push: !archive && env.PUSH !== '0',
+    atomic: archive || env.ATOMIC === '1',
+    archive,
     wipeGuard: env.WIPE_GUARD === '1',
     settleMs: Number.isFinite(settleMs) && settleMs > 0 ? settleMs : 0,
     statusFile: env.STATUS_FILE || null
@@ -154,6 +156,61 @@ export async function loadPulled (storage, key) {
 export async function savePulled (storage, key, version) {
   await writeAtomic(join(storage, 'pulled.json'), JSON.stringify({ key, version }) + '\n')
 }
+
+export async function loadReceived (storage, key) {
+  try {
+    const data = JSON.parse(await readFile(join(storage, 'received.json'), 'utf8'))
+    return data.key === key && Array.isArray(data.keys) ? new Set(data.keys) : new Set()
+  } catch {
+    return new Set()
+  }
+}
+
+export async function saveReceived (storage, key, set) {
+  await writeAtomic(join(storage, 'received.json'), JSON.stringify({ key, keys: [...set] }) + '\n')
+}
+
+// Archive receiver: copy every file of the drive's current snapshot that was
+// never received, and nothing else. Never deletes, never overwrites, never
+// fetches a received key again (the local copy may have been moved). A key
+// whose local file exists but wasn't received by us, or whose drive entry
+// changed in size after we received it, is reported in `skipped` and left alone.
+export async function archivePull ({ drive, folder, received, onDownload }) {
+  await drive.ready()
+  const snap = drive.checkout(drive.version)
+  await snap.ready()
+  const version = snap.version
+  const blobs = await drive.getBlobs()
+  drive.core.on('download', onDownload ?? noop)
+  blobs?.core.on('download', onDownload ?? noop)
+  try {
+    const fresh = []
+    const skipped = []
+    for await (const entry of snap.list('/')) {
+      const key = entry.key
+      const local = await folder.entry(key)
+      if (received.has(key)) {
+        if (local && local.value.blob.byteLength !== entry.value.blob?.byteLength) skipped.push(key)
+      } else if (local) {
+        skipped.push(key)
+      } else {
+        fresh.push(key)
+      }
+    }
+    if (fresh.length) {
+      const m = snap.mirror(folder, { entries: fresh, prune: false })
+      await m.done()
+    }
+    for (const key of fresh) received.add(key)
+    return { version, added: fresh, skipped }
+  } finally {
+    drive.core.off('download', onDownload ?? noop)
+    blobs?.core.off('download', onDownload ?? noop)
+    await snap.close()
+  }
+}
+
+function noop () {}
 
 async function writeAtomic (file, text) {
   await mkdir(dirname(file), { recursive: true })

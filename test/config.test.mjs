@@ -9,6 +9,7 @@ test('readConfig defaults keep today\'s two-way behaviour', () => {
     peerKey: '',
     push: true,
     atomic: false,
+    archive: false,
     wipeGuard: false,
     settleMs: 0,
     statusFile: null
@@ -27,4 +28,11 @@ test('readConfig parses every switch', () => {
 
 test('readConfig turns an invalid SETTLE_MS into 0', () => {
   assert.equal(readConfig({ SETTLE_MS: 'x' }).settleMs, 0)
+})
+
+test('ARCHIVE=1 implies pull-only and atomic', () => {
+  const c = readConfig({ ARCHIVE: '1', PEER_KEY: 'ab' })
+  assert.equal(c.archive, true)
+  assert.equal(c.push, false)
+  assert.equal(c.atomic, true)
 })
