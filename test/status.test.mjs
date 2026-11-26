@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readFile, stat, readdir } from 'node:fs/promises'
+import { readFile, stat, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { createStatus, createPublishStatus } from '../lib.mjs'
 import { tmpDir } from './helpers.mjs'
@@ -119,6 +119,39 @@ test('a burst of uploads is written once per second', async () => {
     const later = await read(file)
     assert.notEqual(later.at, first.at)
     assert.equal(later.lastUpload, new Date(t).toISOString())
+  } finally {
+    status.close()
+  }
+})
+
+test('a restarted publisher keeps the last upload time but is not uploading', async () => {
+  const file = join(await tmpDir(), 'status.json')
+  let t = 1_000_000
+  const before = createPublishStatus(file, { now: () => t })
+  await before.uploaded()
+  const lastUpload = (await read(file)).lastUpload
+  before.close()
+  t += 1000
+  const after = createPublishStatus(file, { now: () => t })
+  try {
+    await after.tick()
+    const s = await read(file)
+    assert.equal(s.lastUpload, lastUpload)
+    assert.equal(s.uploading, false)
+  } finally {
+    after.close()
+  }
+})
+
+test('a corrupt status file starts with no last upload', async () => {
+  const dir = await tmpDir()
+  const file = join(dir, 'status.json')
+  await writeFile(file, 'not json')
+  const status = createPublishStatus(file)
+  try {
+    await status.tick()
+    await status.connected(0)
+    assert.equal((await read(file)).lastUpload, null)
   } finally {
     status.close()
   }

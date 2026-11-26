@@ -68,6 +68,8 @@ FOLDER=~/Music STORAGE=./data/syncd PEER_KEY=<publisher key> \
   FOLDER=~/Notebook STORAGE=./data/syncd PEER_KEY=<publisher key> \
     ARCHIVE=1 node syncd.mjs
   ```
+- A publisher never publishes dotfiles or anything inside a dot-folder
+  (temp files, `.DS_Store`).
 - `SETTLE_MS=<ms>` — don't publish a file modified less than this long ago;
   it is published once it stops changing.
 - `STATUS_FILE=<path>` — write `{"syncing": true|false, "at": ISO}` around
@@ -75,7 +77,8 @@ FOLDER=~/Music STORAGE=./data/syncd PEER_KEY=<publisher key> \
   A publisher (`PUSH=1`, no `PEER_KEY`) writes instead
   `{"role": "publish", "connected": bool, "uploading": bool, "lastUpload": ISO|null, "at": ISO}`:
   `connected` is whether any peer is connected, `uploading` is true while data
-  was sent in the last 5 s, `lastUpload` is the last time data was sent. It is
+  was sent in the last 5 s, `lastUpload` is the last time any data was sent to
+  any peer (kept across restarts; it is not proof that a whole file arrived). It is
   rewritten on every change and at least every 60 s, so a stale `at` means
   syncd is dead.
 

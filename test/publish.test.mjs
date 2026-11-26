@@ -100,3 +100,18 @@ test('a deleted file put back with its old mtime is published again', async () =
   await publish({ folder, dir, drive, settleMs: 0, seen })
   assert.equal((await drive.get('/a.mp3')).toString(), 'a')
 })
+
+test('dotfiles and files in dot-folders are never published', async () => {
+  const { dir, drive: folder } = await tmpFolder({
+    'page.jpg': 'page',
+    '.incoming-1-0.tmp': 'half',
+    '.DS_Store': 'mac',
+    '.cache/x.jpg': 'hidden'
+  })
+  const drive = await emptyDrive()
+  await publish({ folder, dir, drive, settleMs: 0 })
+  assert.equal((await drive.get('/page.jpg')).toString(), 'page')
+  assert.equal(await drive.entry('/.incoming-1-0.tmp'), null)
+  assert.equal(await drive.entry('/.DS_Store'), null)
+  assert.equal(await drive.entry('/.cache/x.jpg'), null)
+})

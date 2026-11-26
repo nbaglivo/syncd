@@ -1,6 +1,6 @@
 import Localdrive from 'localdrive'
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
-import { statSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 export function readConfig (env) {
@@ -224,12 +224,15 @@ async function writeAtomic (file, text) {
 // Decides which files a publish looks at. Unsettled files (modified less than
 // settleMs ago) wait. Files whose size and mtime match what the last publish
 // saw (`seen`) are skipped: comparing them would read the whole file and its
-// copy in the drive, i.e. the whole library on every change.
+// copy in the drive, i.e. the whole library on every change. Dotfiles and
+// dot-folders are never published: they are temp files (.incoming-*.tmp,
+// half-written scans) or OS litter (.DS_Store).
 export function settledFilter (dir, settleMs, now, seen = null) {
   const deferred = new Set()
   const skipped = new Set()
   const pending = new Map()
   const filter = (key) => {
+    if (key.split('/').some((part) => part.startsWith('.'))) return false
     let st
     try {
       st = statSync(join(dir, key))
@@ -297,6 +300,8 @@ export function createStatus (file, { throttleMs = 30000, now = Date.now } = {})
 export function createPublishStatus (file, { now = Date.now, quietMs = 5000, heartbeatMs = 60000 } = {}) {
   if (!file) return { connected: async () => {}, uploaded: async () => {}, tick: async () => {}, close: () => {} }
   let peers = 0
+  // Only for the file: a restart must not report uploading, but keeps when it last did.
+  let lastUpload = previousLastUpload(file)
   let lastUploadAt = null
   let lastWrite = -Infinity
   let writing = Promise.resolve()
@@ -307,7 +312,7 @@ export function createPublishStatus (file, { now = Date.now, quietMs = 5000, hea
       role: 'publish',
       connected: peers > 0,
       uploading: lastUploadAt !== null && t - lastUploadAt < quietMs,
-      lastUpload: lastUploadAt === null ? null : new Date(lastUploadAt).toISOString(),
+      lastUpload,
       at: new Date(t).toISOString()
     }
     writing = writing
@@ -333,6 +338,7 @@ export function createPublishStatus (file, { now = Date.now, quietMs = 5000, hea
     uploaded: () => {
       const t = now()
       lastUploadAt = t
+      lastUpload = new Date(t).toISOString()
       // one call per block: only write on the first of a burst or once a second
       if (wasUploading && t - lastWrite < 1000) return writing
       wasUploading = true
@@ -340,6 +346,15 @@ export function createPublishStatus (file, { now = Date.now, quietMs = 5000, hea
     },
     tick,
     close: () => clearInterval(timer)
+  }
+}
+
+function previousLastUpload (file) {
+  try {
+    const { lastUpload } = JSON.parse(readFileSync(file, 'utf8'))
+    return typeof lastUpload === 'string' ? lastUpload : null
+  } catch {
+    return null
   }
 }
 
