@@ -62,8 +62,8 @@ FOLDER=~/Music STORAGE=./data/syncd PEER_KEY=<publisher key> \
   received and never deletes, overwrites or re-fetches (move or rename pages
   freely; they stay put). Implies `PUSH=0 ATOMIC=1`; `WIPE_GUARD` is ignored.
   Received keys are remembered in `received.json` in `STORAGE`. A file that
-  already exists locally but wasn't received, or that changed on the publisher
-  after being received, is left alone and logged as `archive skipped <key>`.
+  already exists locally but wasn't received (it then counts as received), or
+  that changed on the publisher after being received, is left alone and logged as `archive skipped <key>`.
   ```sh
   FOLDER=~/Notebook STORAGE=./data/syncd PEER_KEY=<publisher key> \
     ARCHIVE=1 node syncd.mjs
